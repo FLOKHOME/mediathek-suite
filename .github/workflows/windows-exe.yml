@@ -48,6 +48,8 @@ jobs:
         run: pip install "yt-dlp[default]" pyinstaller curl-cffi
 
       - name: Headless-Selftest (Suchen + Optionsbau)
+        env:
+          PYTHONIOENCODING: utf-8
         run: python mediathek_gui.py --selftest
 
       - name: ffmpeg herunterladen (mit ins Paket)

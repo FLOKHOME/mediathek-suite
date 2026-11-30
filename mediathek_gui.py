@@ -392,7 +392,8 @@ def selftest():
             print(f"[selftest] {src}: 0 Treffer (möglich: Geo-Restriction "
                   "im CI-Netz) – übersprungen")
             continue
-        print(f"[selftest] {src}: {len(r)} Treffer, erster: {r[0][0][:60]}")
+        first = r[0][0][:60].encode("ascii", "replace").decode()
+    print(f"[selftest] {src}: {len(r)} Treffer, erster: {first}")
     print("[selftest] Auflösungs-Extraktion ...")
     fake = {"formats": [
         {"height": 1080, "vcodec": "h264", "tbr": 6628},
