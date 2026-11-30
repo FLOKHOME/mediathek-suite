@@ -32,7 +32,7 @@ APP_DIR = Path(__file__).resolve().parent if not getattr(sys, "frozen", False) \
     else Path(sys.executable).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 
-__version__ = "1.5.0"
+__version__ = "1.5.1"
 SETTINGS_FILE = Path.home() / ".mediathek-suite.json"
 SOURCES = ("ARTE", "Netzkino", "3sat", "ARD", "ZDF", "ORF", "YouTube")
 MODULES = {"ARTE": "arte_dl", "Netzkino": "netzkino_dl", "3sat": "3sat_dl",
@@ -282,7 +282,7 @@ def call_maybe_container(fn, *args, **kwargs):
 
 
 def prepare(source, token, out_dir, max_height, subs, test, q, hook,
-            container="mkv", max_size=None):
+            container="mkv", max_size=None, duration_s=None):
     """Baut (url, opts, [info_dict]) für die yt-dlp-Ausführung."""
     mod = get_source_module(source)
     if source == "ARTE":
@@ -291,7 +291,7 @@ def prepare(source, token, out_dir, max_height, subs, test, q, hook,
             mod.build_spec, token, out_dir=out_dir,
             max_height=max_height or 1080, audio="de", subtitles=kw_sub,
             quality="best", test=test, container=container,
-            max_size=max_size)
+            max_size=max_size, duration_s=duration_s)
         info = None
     elif source == "Netzkino":
         mv = mod.fetch_movie(token)
@@ -306,27 +306,31 @@ def prepare(source, token, out_dir, max_height, subs, test, q, hook,
         info = mod.build_movie_info(mv, token, url, bitrate)
         opts = call_maybe_container(mod.build_opts, out_dir, test,
                                     container=container,
-                                    max_size=max_size)
+                                    max_size=max_size,
+                                    duration_s=duration_s)
     elif source == "3sat":
         url, info = token, None
         opts = call_maybe_container(mod.build_opts, out_dir,
                                     max_height=max_height or 1080,
                                     subs=subs, test=test,
                                     container=container,
-                                    max_size=max_size)
+                                    max_size=max_size,
+                                    duration_s=duration_s)
     elif source == "YouTube":
         # max_height=None = kein Cap (YouTube hat bis 4K/8K)
         url, info = token, None
         opts = call_maybe_container(mod.build_opts, token, out_dir,
                                     max_height=max_height, subs=subs,
                                     test=test, container=container,
-                                    max_size=max_size)
+                                    max_size=max_size,
+                                    duration_s=duration_s)
     else:  # ARD / ZDF / ORF
         url, info = token, None
         opts = call_maybe_container(
             mod.build_opts, token, out_dir,
             max_height=max_height or 1080, subs=subs, test=test,
-            container=container, max_size=max_size)
+            container=container, max_size=max_size,
+            duration_s=duration_s)
     opts = dict(opts)
     opts["noprogress"] = True            # Fortschritt kommt in die GUI
     opts["progress_hooks"] = [hook]
@@ -341,9 +345,10 @@ def prepare(source, token, out_dir, max_height, subs, test, q, hook,
 
 
 def run_download(source, token, out_dir, max_height, subs, test, q, hook,
-                 container="mkv", max_size=None):
+                 container="mkv", max_size=None, duration_s=None):
     url, opts, info = prepare(source, token, out_dir, max_height, subs,
-                              test, q, hook, container, max_size)
+                              test, q, hook, container, max_size,
+                              duration_s)
     ytdlp = get_source_module(source).get_ytdlp()
     with ytdlp.YoutubeDL(opts) as ydl:
         if info is not None:      # Netzkino: eigene Metadaten nutzen
@@ -488,6 +493,16 @@ def selftest():
     o = prepare("ORF", "https://on.orf.at/video/14325269", Path("/tmp"),
                 1080, "keine", False, queue.Queue(), null_hook,
                 container="mkv", max_size=1_000_000_000)[1]
+    assert "tbr<=" in o["format"]
+    o = prepare("ARD", "https://www.ardmediathek.de/video/x/y", Path("/tmp"),
+                1080, "keine", False, queue.Queue(), null_hook,
+                container="mkv", max_size=700_000_000,
+                duration_s=2700)[1]
+    assert "tbr<=" in o["format"], o["format"]
+    assert o.get("max_filesize") == 700_000_000
+    o = prepare("3sat", "https://www.3sat.de/film/x", Path("/tmp"), 1080,
+                "keine", False, queue.Queue(), null_hook, container="mkv",
+                max_size=700_000_000, duration_s=2700)[1]
     assert "tbr<=" in o["format"]
     print("  ARTE/ORF: tbr-Cap; YouTube: max_filesize")
     print("[selftest] ORF-Geo-Schutz ...")
@@ -713,6 +728,8 @@ def run_gui():
                     "1 gb": 1_000_000_000, "2 gb": 2_000_000_000,
                     "4 gb": 4_000_000_000}
         max_size = size_map.get(size_var.get().lower())
+        dm = sel.get("duration_min")
+        duration_s = int(round(dm * 60)) if dm else None
         q.put(("status", f"[{source}] Download gestartet ({container.upper()}, "
                          f"{res_var.get() or 'Maximal'}, "
                          f"{size_var.get()})"))
@@ -734,7 +751,7 @@ def run_gui():
             try:
                 started = time.time()
                 run_download(source, token, out_dir, max_h, subs, False,
-                             q, hook, container, max_size)
+                             q, hook, container, max_size, duration_s)
                 if source == "YouTube":
                     import yt_dl
                     mkv = yt_dl.find_newest_mkv(out_dir, started)
@@ -753,7 +770,7 @@ def run_gui():
                     try:
                         run_download(source, token, out_dir, max_h,
                                      "keine", False, q, hook, container,
-                                     max_size)
+                                     max_size, duration_s)
                         q.put(("progress", 1.0))
                         q.put(("status", f"[{source}] Fertig (ohne "
                                          f"Untertitel) → {out_dir}"))

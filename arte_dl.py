@@ -387,7 +387,7 @@ def build_spec(token, out_dir=None, max_height=1080, audio="de",
     audio_fmt = f"ba[language^={audio}]" if audio else "ba"
     tbr_cap = ""
     if max_size:
-        expected = program_duration(pid) or player_secs or 0
+        expected = player_secs or 0
         if expected >= 60:
             kbps = int(max_size * 8 / 1000 / expected) - 224
             if kbps > 300:

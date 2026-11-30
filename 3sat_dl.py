@@ -187,10 +187,21 @@ def info(url):
 
 # --------------------------------------------------------------- Download
 def build_opts(out_dir, max_height=1080, subs="auto", test=False,
-               container="mkv", max_size=None):
+               container="mkv", max_size=None, duration_s=None):
+    tbr_cap = ""
+    if max_size and duration_s and duration_s >= 60:
+        kbps = int(max_size * 8 / 1000 / duration_s) - 224
+        if kbps > 300:
+            tbr_cap = f"[tbr<={kbps}]"
+    template = FORMAT_CHAIN
+    if tbr_cap:
+        template = template.replace(
+            "bv*[height<={h}]", f"bv*[height<={{h}}]{tbr_cap}")
+        template = template.replace(
+            "/b[height<={h}]", f"/b[height<={{h}}]{tbr_cap}")
     h = max_height
     opts = {
-        "format": FORMAT_CHAIN.format(h=h),
+        "format": template.format(h=h),
         "format_sort": ["res", "tbr"],           # Bitrate > Codec-Präferenz
         "outtmpl": str(out_dir / "%(title)s.%(ext)s"),
         "mtime": False,
@@ -239,9 +250,20 @@ def build_opts(out_dir, max_height=1080, subs="auto", test=False,
 
 
 def build_args(url, out_dir, max_height=1080, subs="auto", test=False,
-               container="mkv", max_size=None):
+               container="mkv", max_size=None, duration_s=None):
     h = max_height
-    args = ["--format", FORMAT_CHAIN.format(h=h),
+    tbr_cap = ""
+    if max_size and duration_s and duration_s >= 60:
+        kbps = int(max_size * 8 / 1000 / duration_s) - 224
+        if kbps > 300:
+            tbr_cap = f"[tbr<={kbps}]"
+    template = FORMAT_CHAIN
+    if tbr_cap:
+        template = template.replace(
+            "bv*[height<={h}]", f"bv*[height<={{h}}]{tbr_cap}")
+        template = template.replace(
+            "/b[height<={h}]", f"/b[height<={{h}}]{tbr_cap}")
+    args = ["--format", template.format(h=h),
             "--format-sort", "res,tbr",
             "--remux-video", container,
             "--embed-metadata", "--embed-thumbnail", "--write-thumbnail",
@@ -264,10 +286,16 @@ def build_args(url, out_dir, max_height=1080, subs="auto", test=False,
 
 
 def download(url, out_dir=None, max_height=1080, subs="auto", test=False,
-             container="mkv", max_size=None):
+             container="mkv", max_size=None, duration_s=None):
     out_dir = Path(out_dir or DEFAULT_OUT).expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
-    opts = build_opts(out_dir, max_height, subs, test, container, max_size)
+    if max_size and not duration_s:
+        try:
+            info = fetch_info_dict(url)
+            duration_s = int(info.get("duration") or 0) or None
+        except Exception:  # noqa: BLE001
+            duration_s = None
+    opts = build_opts(out_dir, max_height, subs, test, container, max_size, duration_s)
     args = build_args(url, out_dir, max_height, subs, test, container)
     print(f"[*] Lade {url} ({max_height}p max, Untertitel: {subs}) nach {out_dir}")
     try:
