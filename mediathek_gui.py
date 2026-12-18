@@ -32,12 +32,12 @@ APP_DIR = Path(__file__).resolve().parent if not getattr(sys, "frozen", False) \
     else Path(sys.executable).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 
-__version__ = "1.5.1"
+__version__ = "1.5.2"
 SETTINGS_FILE = Path.home() / ".mediathek-suite.json"
 SOURCES = ("ARTE", "Netzkino", "3sat", "ARD", "ZDF", "ORF", "YouTube")
 MODULES = {"ARTE": "arte_dl", "Netzkino": "netzkino_dl", "3sat": "3sat_dl",
            "ARD": "ard_dl", "ZDF": "zdf_dl", "ORF": "orf_dl",
-           "YouTube": "yt_dl"}
+           "YouTube": "yt_dl", "Web": "yt_dl"}
 
 
 # --------------------------------------------------------------- Engine
@@ -76,7 +76,7 @@ def detect_url_source(text):
         import yt_dl
         vid = yt_dl.parse_video_id(text)
         return ("YouTube", yt_dl.canonical_url(vid)) if vid else (None, None)
-    return None, None
+    return "Web", text        # beliebige URL → yt-dlp Universal-Extraktor
 
 
 def do_search(source, query):
@@ -324,11 +324,18 @@ def prepare(source, token, out_dir, max_height, subs, test, q, hook,
                                     test=test, container=container,
                                     max_size=max_size,
                                     duration_s=duration_s)
-    else:  # ARD / ZDF / ORF
+    elif source != "Web":  # ARD / ZDF / ORF
         url, info = token, None
         opts = call_maybe_container(
             mod.build_opts, token, out_dir,
             max_height=max_height or 1080, subs=subs, test=test,
+            container=container, max_size=max_size,
+            duration_s=duration_s)
+    else:  # Web: beliebige URL via yt-dlp Universal-Extraktor
+        url, info = token, None
+        opts = call_maybe_container(
+            mod.build_opts, token, out_dir,
+            max_height=max_height, subs=subs, test=test,
             container=container, max_size=max_size,
             duration_s=duration_s)
     opts = dict(opts)
@@ -506,6 +513,18 @@ def selftest():
                 max_size=700_000_000, duration_s=2700)[1]
     assert "tbr<=" in o["format"]
     print("  ARTE/ORF: tbr-Cap; YouTube: max_filesize")
+    print("[selftest] Web-Quelle ...")
+    src, tok = detect_url_source(
+        "https://de.webinar.siemens.com/tia-portal-v211-einfacher/"
+        "e1a7b42547ce75b25b09/room")
+    assert (src, tok) == ("Web", "https://de.webinar.siemens.com/"
+                                   "tia-portal-v211-einfacher/"
+                                   "e1a7b42547ce75b25b09/room")
+    o = prepare("Web", "https://example.org/video.m3u8", Path("/tmp"),
+                None, "keine", False, queue.Queue(), null_hook,
+                container="mkv", max_size=2_000_000_000)[1]
+    assert o.get("max_filesize") == 2_000_000_000
+    print("  Web-URL → yt-dlp Universal-Extraktor OK")
     print("[selftest] ORF-Geo-Schutz ...")
     import orf_dl
     d = orf_dl.get_episode_data("14346836")   # right=austria
@@ -570,7 +589,8 @@ def run_gui():
     frow.pack(fill="x")
     ttk.Label(frow, text="Anbieter:").pack(side="left")
     src_box = ttk.Combobox(frow, textvariable=src_filter, state="readonly",
-                           width=10, values=("Alle",) + SOURCES)
+                           width=10, values=("Alle",) + SOURCES
+                                           + ("Web",))
     src_box.current(0)
     src_box.pack(side="left", padx=4)
     ttk.Label(frow, text="Länge:").pack(side="left", padx=(12, 2))
@@ -663,9 +683,7 @@ def run_gui():
         if re.match(r"https?://", text):
             source, token = detect_url_source(text)
             if not source:
-                q.put(("error", "URL gehört zu keiner unterstützten Quelle "
-                                "(arte.tv, netzkino.de, 3sat.de, "
-                                "ardmediathek.de, zdf.de)."))
+                q.put(("error", "URL konnte nicht gelesen werden."))
                 return
             all_rows.append({"source": source, "label": "URL direkt "
                              "eingegeben", "dur_text": "Länge ?",
